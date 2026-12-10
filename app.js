@@ -9,32 +9,23 @@
   const audio = document.getElementById('beat-audio');
 
   const playerHeader = document.getElementById('player-header');
-  const stageBadge = document.getElementById('stage-badge');
-  const pausedBadge = document.getElementById('paused-badge');
   const beatDotEls = Array.from(document.querySelectorAll('#beat-dots .beat-dot'));
   const pauseBtn = document.getElementById('pause-btn');
   const restartBtn = document.getElementById('restart-btn');
 
   const prestartView = document.getElementById('prestart-view');
-  const metaKicker = document.getElementById('meta-kicker');
   const metaTitle = document.getElementById('meta-title');
-  const metaSubtitle = document.getElementById('meta-subtitle');
   const startBtn = document.getElementById('start-btn');
   const statusError = document.getElementById('status-error');
 
   const waitView = document.getElementById('wait-view');
   const waitBanner = document.getElementById('wait-banner');
   const waitCountdown = document.getElementById('wait-countdown');
-  const waitCountdownUnit = document.getElementById('wait-countdown-unit');
   const waitProgressFill = document.getElementById('wait-progress-fill');
-  const waitNextSection = document.getElementById('wait-next-section');
   const waitPreview = document.getElementById('wait-preview');
 
   const lyricsView = document.getElementById('lyrics-view');
-  const lyricsSectionTitle = document.getElementById('lyrics-section-title');
-  const lyricsLineCounter = document.getElementById('lyrics-line-counter');
   const teleprompterLines = document.getElementById('teleprompter-lines');
-  const upcomingSectionCue = document.getElementById('upcoming-section-cue');
 
   const outroView = document.getElementById('outro-view');
   const outroFinalLine = document.getElementById('outro-final-line');
@@ -53,7 +44,6 @@
   let rafId = null;
 
   let renderedLineIndex = -1;
-  let activeLineEl = null;
   let activeProgressFillEl = null;
   let lastBeatIndex = -1;
 
@@ -78,14 +68,8 @@
     timingError = null;
 
     const meta = data.meta || {};
-    if (meta.kicker) metaKicker.textContent = meta.kicker;
     if (meta.title) metaTitle.textContent = meta.title;
-    if (meta.subtitle) metaSubtitle.textContent = meta.subtitle;
-    if (meta.closingText) {
-      endedClosingText.textContent = meta.closingText;
-    } else {
-      endedClosingText.textContent = DEFAULT_CLOSING_TEXT;
-    }
+    endedClosingText.textContent = meta.closingText || DEFAULT_CLOSING_TEXT;
 
     if (meta.audioSrc && audio.getAttribute('src') !== meta.audioSrc) {
       audio.src = meta.audioSrc;
@@ -138,9 +122,8 @@
 
   function updatePausedIndicator() {
     const isPaused = audio.paused && !audio.ended && hasStarted;
-    pauseBtn.textContent = isPaused ? 'Продолжить' : 'Пауза';
     pauseBtn.setAttribute('aria-pressed', isPaused ? 'true' : 'false');
-    pausedBadge.hidden = !isPaused;
+    pauseBtn.setAttribute('aria-label', isPaused ? 'Продолжить' : 'Пауза');
   }
 
   function findSegmentAtTime(t) {
@@ -169,24 +152,6 @@
     return last;
   }
 
-  function findNextSectionAfter(seg) {
-    const segments = timingData.segments || [];
-    const idx = segments.indexOf(seg);
-    if (idx === -1) return null;
-    for (let i = idx + 1; i < segments.length; i += 1) {
-      if (segments[i].type === 'instrumental' && segments[i].nextSection) {
-        return { kind: 'interlude', nextSection: segments[i].nextSection };
-      }
-      if (segments[i].type === 'instrumental' && segments[i].uiState === 'outro_fade') {
-        return { kind: 'outro', nextSection: null };
-      }
-      if (segments[i].type === 'lyric' && segments[i].section !== seg.section) {
-        return { kind: 'section', nextSection: segments[i].section };
-      }
-    }
-    return null;
-  }
-
   function updateBeatDots(t) {
     const audioMeta = timingData.audio || {};
     const firstBeat = typeof audioMeta.firstBeatOffsetSec === 'number' ? audioMeta.firstBeatOffsetSec : 0;
@@ -199,8 +164,7 @@
 
     for (let i = 0; i < beatDotEls.length; i += 1) {
       const dot = beatDotEls[i];
-      const active = i === beatIndex;
-      dot.classList.toggle('is-active', active);
+      dot.classList.toggle('is-active', i === beatIndex);
       dot.classList.toggle('is-downbeat', i === 0);
     }
   }
@@ -211,25 +175,18 @@
     const remainingSec = Math.max(0, seg.endSec - t);
     const barsLeft = clamp(Math.ceil(remainingSec / barSec), 1, totalBars);
 
-    if (seg.uiState === 'intro') {
-      waitBanner.textContent = 'Слушай бит · скоро вступление';
-    } else {
-      const nextName = seg.nextSection ? ` ${seg.nextSection}` : '';
-      waitBanner.textContent = `Проигрыш · скоро${nextName}`;
-    }
+    waitBanner.textContent = seg.uiState === 'intro'
+      ? 'Слушай бит · скоро текст'
+      : 'Проигрыш · скоро дальше';
 
     waitCountdown.textContent = String(barsLeft);
-    waitCountdownUnit.textContent = barsLeft === 1 ? 'такт до входа' : 'такта до входа';
 
     const dur = Math.max(0.001, seg.endSec - seg.startSec);
     const progress = clamp((t - seg.startSec) / dur, 0, 1);
     waitProgressFill.style.transform = `scaleX(${progress.toFixed(4)})`;
 
-    waitNextSection.textContent = seg.nextSection || '';
-    waitNextSection.hidden = !seg.nextSection;
-
     if (seg.nextLinePreview) {
-      waitPreview.textContent = `Далее: ${seg.nextLinePreview}`;
+      waitPreview.textContent = seg.nextLinePreview;
       waitPreview.hidden = false;
     } else {
       waitPreview.textContent = '';
@@ -240,22 +197,11 @@
   function buildTeleprompterWindow(seg) {
     const activeIdx = seg.lineIndex;
     renderedLineIndex = activeIdx;
-    activeLineEl = null;
     activeProgressFillEl = null;
 
-    let posInSection = 0;
-    for (let i = activeIdx - 1; i >= 0; i -= 1) {
-      if (lyricSegments[i].section === seg.section) {
-        posInSection += 1;
-      } else {
-        break;
-      }
-    }
-
-    const prevCount = posInSection >= 2 ? 2 : (activeIdx > 0 ? 1 : 0);
+    const prevCount = activeIdx > 0 ? 1 : 0;
     const startIdx = Math.max(0, activeIdx - prevCount);
-    const maxNext = 3;
-    const endIdx = Math.min(lyricSegments.length - 1, activeIdx + maxNext);
+    const endIdx = Math.min(lyricSegments.length - 1, activeIdx + 3);
 
     const frag = document.createDocumentFragment();
     let prevRenderedSeg = null;
@@ -279,38 +225,20 @@
         lineDiv.dataset.offset = String(i - activeIdx);
       }
 
-      if (i !== activeIdx && item.section !== seg.section) {
-        const tag = document.createElement('span');
-        tag.className = 'lyric-line-section-tag';
-        tag.textContent = i > activeIdx ? `Далее · ${item.section}` : item.section;
-        lineDiv.appendChild(tag);
-      }
-
       const textP = document.createElement('p');
       textP.className = 'lyric-line-text';
       textP.textContent = item.text;
       lineDiv.appendChild(textP);
 
       if (i === activeIdx) {
-        const footer = document.createElement('div');
-        footer.className = 'lyric-active-footer';
-
         const track = document.createElement('div');
         track.className = 'lyric-progress-track';
 
         const fill = document.createElement('div');
         fill.className = 'lyric-progress-fill';
         track.appendChild(fill);
+        lineDiv.appendChild(track);
 
-        const cue = document.createElement('span');
-        cue.className = 'breath-cue';
-        cue.textContent = 'пауза в такт';
-
-        footer.appendChild(track);
-        footer.appendChild(cue);
-        lineDiv.appendChild(footer);
-
-        activeLineEl = lineDiv;
         activeProgressFillEl = fill;
       }
 
@@ -319,43 +247,15 @@
     }
 
     teleprompterLines.replaceChildren(frag);
-    lyricsSectionTitle.textContent = seg.section;
-    lyricsLineCounter.textContent = `${activeIdx + 1} / ${lyricSegments.length}`;
-
-    let remainingInSection = 0;
-    for (let i = activeIdx + 1; i < lyricSegments.length; i += 1) {
-      if (lyricSegments[i].section === seg.section) {
-        remainingInSection += 1;
-      } else {
-        break;
-      }
-    }
-
-    if (remainingInSection <= 1) {
-      const nextInfo = findNextSectionAfter(seg);
-      if (nextInfo && nextInfo.kind === 'interlude') {
-        upcomingSectionCue.textContent = `Скоро проигрыш → ${nextInfo.nextSection}`;
-        upcomingSectionCue.hidden = false;
-      } else if (nextInfo && nextInfo.kind === 'outro') {
-        upcomingSectionCue.textContent = 'Скоро финальный бит';
-        upcomingSectionCue.hidden = false;
-      } else {
-        upcomingSectionCue.hidden = true;
-      }
-    } else {
-      upcomingSectionCue.hidden = true;
-    }
   }
 
   function updateActiveLyricProgress(seg, t) {
-    if (!activeLineEl || !activeProgressFillEl) return;
+    if (!activeProgressFillEl) return;
     const duration = Math.max(0.001, seg.endSec - seg.startSec);
     const slotProgress = clamp((t - seg.startSec) / duration, 0, 1);
     const readRatio = typeof seg.readRatio === 'number' ? seg.readRatio : DEFAULT_READ_RATIO;
     const fillScale = clamp(slotProgress / readRatio, 0, 1);
-
     activeProgressFillEl.style.transform = `scaleX(${fillScale.toFixed(4)})`;
-    activeLineEl.classList.toggle('is-breath-pause', slotProgress >= readRatio);
   }
 
   function renderOutroFade(seg, t) {
@@ -406,7 +306,6 @@
     if (nextState === 'lyrics') {
       appEl.dataset.section = seg.section || '';
       appEl.dataset.lineIndex = String(seg.lineIndex);
-      stageBadge.textContent = seg.section || 'Текст';
 
       if (seg.lineIndex !== renderedLineIndex) {
         buildTeleprompterWindow(seg);
@@ -414,17 +313,13 @@
       updateActiveLyricProgress(seg, t);
     } else if (nextState === 'intro' || nextState === 'interlude') {
       renderedLineIndex = -1;
-      const label = seg.label || (nextState === 'intro' ? 'Вступление' : 'Проигрыш');
-      appEl.dataset.section = label;
+      appEl.dataset.section = seg.label || (nextState === 'intro' ? 'Вступление' : 'Проигрыш');
       appEl.dataset.lineIndex = '-1';
-      stageBadge.textContent = label;
       renderWaitView(seg, t);
     } else if (nextState === 'outro_fade') {
       renderedLineIndex = -1;
-      const label = seg.label || 'Финальный бит';
-      appEl.dataset.section = label;
+      appEl.dataset.section = seg.label || 'Финальный бит';
       appEl.dataset.lineIndex = '-1';
-      stageBadge.textContent = label;
       renderOutroFade(seg, t);
     }
   }
@@ -491,7 +386,6 @@
       if (audio.readyState > 0 && (audio.currentTime > 0 || audio.ended)) {
         audio.currentTime = 0;
       }
-      // Synchronous audio.play() inside click handler preserves iOS Safari user gesture token
       playPromise = audio.play();
     } catch (err) {
       handleAudioPlaybackError(err);
@@ -625,7 +519,7 @@
     if (reducedMotion) return;
 
     const ctx = snowCanvas.getContext('2d');
-    const FLAKE_COUNT = 26;
+    const FLAKE_COUNT = 22;
     let width = 0;
     let height = 0;
 
@@ -644,11 +538,11 @@
     const flakes = Array.from({ length: FLAKE_COUNT }, (_, idx) => ({
       x: Math.random() * width,
       y: Math.random() * height,
-      r: 1.0 + Math.random() * 1.7,
-      vy: 14 + Math.random() * 20,
-      vx: -6 + Math.random() * 12,
+      r: 1.0 + Math.random() * 1.6,
+      vy: 12 + Math.random() * 18,
+      vx: -5 + Math.random() * 10,
       phase: idx * 0.7,
-      alpha: 0.12 + Math.random() * 0.28,
+      alpha: 0.1 + Math.random() * 0.24,
       isFrost: idx % 4 === 0,
     }));
 
@@ -663,7 +557,7 @@
       for (let i = 0; i < flakes.length; i += 1) {
         const f = flakes[i];
         f.y += f.vy * dt;
-        f.x += (f.vx + Math.sin(now * 0.0006 + f.phase) * 8) * dt;
+        f.x += (f.vx + Math.sin(now * 0.0006 + f.phase) * 7) * dt;
 
         if (f.y > height + 6) {
           f.y = -6;
@@ -675,8 +569,8 @@
         ctx.beginPath();
         ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
         ctx.fillStyle = f.isFrost
-          ? `rgba(138, 168, 214, ${f.alpha})`
-          : `rgba(244, 241, 234, ${f.alpha})`;
+          ? `rgba(154, 182, 224, ${f.alpha})`
+          : `rgba(246, 243, 236, ${f.alpha})`;
         ctx.fill();
       }
 
