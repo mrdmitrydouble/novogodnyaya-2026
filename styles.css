@@ -489,6 +489,18 @@ body {
   }
 }
 
+.build-version {
+  position: fixed;
+  right: 14px;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 10;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(247, 244, 237, 0.24);
+  pointer-events: none;
+  user-select: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .snow-canvas {
     display: none;
