@@ -12,23 +12,17 @@
 <body>
   <canvas id="snow-canvas" class="snow-canvas" aria-hidden="true"></canvas>
 
-  <main
-    id="app"
-    class="app"
-    data-state="prestart"
-    data-section=""
-    data-line-index="-1"
-    data-bar="0"
-  >
+  <main id="app" class="app" data-state="prestart">
     <audio
       id="beat-audio"
       src="./audio/novogodnyaya-beat.mp3"
       preload="auto"
       playsinline
+      loop
     ></audio>
 
     <!-- Minimal floating playback controls -->
-    <header id="player-header" class="player-header" aria-label="Управление воспроизведением">
+    <header id="player-header" class="player-header" aria-label="Управление воспроизведением" hidden>
       <div id="beat-dots" class="beat-dots" aria-hidden="true">
         <span class="beat-dot" data-beat="0"></span>
         <span class="beat-dot" data-beat="1"></span>
@@ -94,42 +88,18 @@
       </div>
     </section>
 
-    <!-- State: intro & interlude -->
-    <section id="wait-view" class="view wait-view" aria-live="polite" hidden>
-      <div class="wait-content">
-        <p id="wait-banner" class="wait-banner">Слушай бит · скоро текст</p>
-        <div id="wait-countdown" class="wait-countdown">4</div>
-        <div class="wait-progress-track" aria-hidden="true">
-          <div id="wait-progress-fill" class="wait-progress-fill"></div>
-        </div>
-        <p id="wait-preview" class="wait-preview"></p>
+    <!-- State: playing (scrollable lyric cylinder) -->
+    <section id="reader-view" class="reader-view" aria-label="Текст трека" hidden>
+      <div id="cylinder-viewport" class="cylinder-viewport">
+        <div id="cylinder-track" class="cylinder-track"></div>
       </div>
-    </section>
 
-    <!-- State: lyrics -->
-    <section id="lyrics-view" class="view lyrics-view" aria-live="polite" hidden>
-      <div id="teleprompter-lines" class="teleprompter-lines"></div>
-    </section>
-
-    <!-- State: outro_fade -->
-    <section id="outro-view" class="view outro-view" aria-live="polite" hidden>
-      <div class="outro-content">
-        <p id="outro-final-line" class="outro-final-line">
-          О том, что вижу — читаю. О том, что вижу... С наступающим, пацаны. Всем добра.
-        </p>
-        <div class="outro-fade-bar" aria-hidden="true">
-          <div id="outro-fade-fill" class="outro-fade-fill"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- State: ended -->
-    <section id="ended-view" class="view ended-view" aria-live="polite" hidden>
-      <div class="ended-content">
-        <h2 id="ended-closing-text" class="ended-closing-text">С наступающим, пацаны. Всем добра.</h2>
-        <button id="replay-btn" type="button" class="primary-btn">
-          <span>Ещё раз</span>
-        </button>
+      <div id="scroll-cue" class="scroll-cue" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 19V5" />
+          <path d="M5 12l7-7 7 7" />
+        </svg>
+        <span>листай вверх</span>
       </div>
     </section>
   </main>

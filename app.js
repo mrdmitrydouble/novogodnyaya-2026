@@ -2,8 +2,7 @@
   'use strict';
 
   const TIMING_URL = './data/timing.json';
-  const DEFAULT_READ_RATIO = 0.78;
-  const DEFAULT_CLOSING_TEXT = 'С наступающим, пацаны. Всем добра.';
+  const FOCAL_RATIO = 0.41; // Slightly above vertical center — most natural reading line
 
   const appEl = document.getElementById('app');
   const audio = document.getElementById('beat-audio');
@@ -14,41 +13,28 @@
   const restartBtn = document.getElementById('restart-btn');
 
   const prestartView = document.getElementById('prestart-view');
-  const metaTitle = document.getElementById('meta-title');
   const startBtn = document.getElementById('start-btn');
   const statusError = document.getElementById('status-error');
 
-  const waitView = document.getElementById('wait-view');
-  const waitBanner = document.getElementById('wait-banner');
-  const waitCountdown = document.getElementById('wait-countdown');
-  const waitProgressFill = document.getElementById('wait-progress-fill');
-  const waitPreview = document.getElementById('wait-preview');
-
-  const lyricsView = document.getElementById('lyrics-view');
-  const teleprompterLines = document.getElementById('teleprompter-lines');
-
-  const outroView = document.getElementById('outro-view');
-  const outroFinalLine = document.getElementById('outro-final-line');
-  const outroFadeFill = document.getElementById('outro-fade-fill');
-
-  const endedView = document.getElementById('ended-view');
-  const endedClosingText = document.getElementById('ended-closing-text');
-  const replayBtn = document.getElementById('replay-btn');
+  const readerView = document.getElementById('reader-view');
+  const viewport = document.getElementById('cylinder-viewport');
+  const track = document.getElementById('cylinder-track');
+  const scrollCue = document.getElementById('scroll-cue');
 
   const snowCanvas = document.getElementById('snow-canvas');
 
   let timingData = null;
   let timingError = null;
-  let lyricSegments = [];
+  let cylinderItems = [];
   let hasStarted = false;
-  let rafId = null;
-
-  let renderedLineIndex = -1;
-  let activeProgressFillEl = null;
+  let hasUserScrolled = false;
+  let introTimer = null;
+  let beatRafId = null;
+  let cylinderRafId = null;
   let lastBeatIndex = -1;
 
-  function clamp(value, min, max) {
-    return Math.min(max, Math.max(min, value));
+  function clamp(val, min, max) {
+    return Math.min(max, Math.max(min, val));
   }
 
   function showError(message) {
@@ -63,454 +49,380 @@
     statusError.hidden = true;
   }
 
-  function applyTimingData(data) {
-    timingData = data;
-    timingError = null;
+  function formatSectionLabel(section) {
+    if (!section) return '';
+    const map = {
+      'КУПЛЕТ 1': '',
+      'ПРИПЕВ': 'Припев',
+      'КУПЛЕТ 2': 'Куплет 2',
+      'КУПЛЕТ 3': 'Куплет 3',
+      'АУТРО': 'Финал',
+    };
+    return Object.prototype.hasOwnProperty.call(map, section) ? map[section] : section;
+  }
 
-    const meta = data.meta || {};
-    if (meta.title) metaTitle.textContent = meta.title;
-    endedClosingText.textContent = meta.closingText || DEFAULT_CLOSING_TEXT;
+  function buildCylinder(data) {
+    const lyricSegments = (data.segments || []).filter((seg) => seg.type === 'lyric');
+    const frag = document.createDocumentFragment();
+    cylinderItems = [];
 
-    if (meta.audioSrc && audio.getAttribute('src') !== meta.audioSrc) {
-      audio.src = meta.audioSrc;
+    let prevSec = null;
+    let prevStanza = null;
+
+    for (let i = 0; i < lyricSegments.length; i += 1) {
+      const seg = lyricSegments[i];
+      const isNewSection = prevSec !== null && prevSec !== seg.section;
+      const isNewStanza = !isNewSection && prevStanza !== null && prevStanza !== seg.stanza;
+
+      const item = document.createElement('div');
+      item.className = 'cylinder-item';
+      if (isNewSection) {
+        item.classList.add('cylinder-section-gap');
+      } else if (isNewStanza) {
+        item.classList.add('has-stanza-gap');
+      }
+
+      if (isNewSection) {
+        const labelText = formatSectionLabel(seg.section);
+        if (labelText) {
+          const label = document.createElement('p');
+          label.className = 'cylinder-section-label';
+          label.textContent = labelText;
+          item.appendChild(label);
+        }
+      }
+
+      const p = document.createElement('p');
+      p.className = 'cylinder-line';
+      p.textContent = seg.text;
+      item.appendChild(p);
+
+      frag.appendChild(item);
+      cylinderItems.push(item);
+
+      prevSec = seg.section;
+      prevStanza = seg.stanza;
     }
 
-    lyricSegments = (data.segments || []).filter((seg) => seg.type === 'lyric');
-    if (lyricSegments.length > 0) {
-      outroFinalLine.textContent = lyricSegments[lyricSegments.length - 1].text;
-    }
+    // Subtle "back to top" action at the very bottom
+    const endBlock = document.createElement('div');
+    endBlock.className = 'cylinder-end';
+    const topBtn = document.createElement('button');
+    topBtn.type = 'button';
+    topBtn.className = 'cylinder-end-btn';
+    topBtn.textContent = 'Наверх';
+    topBtn.addEventListener('click', () => {
+      viewport.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    endBlock.appendChild(topBtn);
+    frag.appendChild(endBlock);
 
-    startBtn.disabled = false;
+    track.replaceChildren(frag);
   }
 
   const timingPromise = fetch(TIMING_URL)
     .then((response) => {
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status} loading ${TIMING_URL}`);
-      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
     })
     .then((data) => {
-      applyTimingData(data);
+      timingData = data;
+      timingError = null;
+      if (data.meta && data.meta.audioSrc && audio.getAttribute('src') !== data.meta.audioSrc) {
+        audio.src = data.meta.audioSrc;
+      }
+      buildCylinder(data);
+      startBtn.disabled = false;
       return data;
     })
     .catch((err) => {
       timingError = err;
       startBtn.disabled = false;
-      showError('Не удалось загрузить разметку трека. Проверьте соединение и обновите страницу.');
+      showError('Не удалось загрузить текст. Проверьте соединение и обновите страницу.');
       return null;
     });
 
-  function setAppState(nextState) {
-    if (appEl.dataset.state !== nextState) {
-      appEl.dataset.state = nextState;
+  // Soft 3D cylinder effect based on each line's distance from focal zone
+  function updateCylinderVisuals() {
+    cylinderRafId = null;
+    if (cylinderItems.length === 0) return;
+
+    const vpRect = viewport.getBoundingClientRect();
+    const vpHeight = vpRect.height || window.innerHeight;
+    const focalY = vpRect.top + vpHeight * FOCAL_RATIO;
+    const maxDist = vpHeight * 0.44;
+
+    let closestItem = null;
+    let closestAbsDist = Infinity;
+
+    for (let i = 0; i < cylinderItems.length; i += 1) {
+      const el = cylinderItems[i];
+      const rect = el.getBoundingClientRect();
+
+      // Skip items far outside viewport for smooth 60fps
+      if (rect.bottom < vpRect.top - 140 || rect.top > vpRect.bottom + 140) {
+        el.classList.remove('is-focus');
+        continue;
+      }
+
+      const centerY = rect.top + rect.height * 0.5;
+      const signedDist = centerY - focalY;
+      const absDist = Math.abs(signedDist);
+      const norm = clamp(absDist / maxDist, 0, 1);
+
+      if (absDist < closestAbsDist) {
+        closestAbsDist = absDist;
+        closestItem = el;
+      }
+
+      // Smooth bell-curve opacity & gentle cylindrical curvature
+      const opacity = 0.14 + 0.86 * Math.pow(1 - norm, 1.55);
+      const scale = 0.94 + 0.08 * Math.pow(1 - norm, 1.4);
+      const tiltDeg = clamp((-signedDist / maxDist) * 14, -14, 14);
+
+      el.style.opacity = opacity.toFixed(3);
+      el.style.transform = `scale(${scale.toFixed(4)}) rotateX(${tiltDeg.toFixed(2)}deg)`;
+      el.classList.remove('is-focus');
     }
 
-    const isActivePlayback =
-      nextState === 'intro' ||
-      nextState === 'lyrics' ||
-      nextState === 'interlude' ||
-      nextState === 'outro_fade';
-
-    playerHeader.hidden = !isActivePlayback;
-    prestartView.hidden = nextState !== 'prestart';
-    waitView.hidden = nextState !== 'intro' && nextState !== 'interlude';
-    lyricsView.hidden = nextState !== 'lyrics';
-    outroView.hidden = nextState !== 'outro_fade';
-    endedView.hidden = nextState !== 'ended';
+    if (closestItem && closestAbsDist < 120) {
+      closestItem.classList.add('is-focus');
+    }
   }
 
+  function scheduleCylinderUpdate() {
+    if (cylinderRafId === null) {
+      cylinderRafId = window.requestAnimationFrame(updateCylinderVisuals);
+    }
+  }
+
+  function hideScrollCue() {
+    if (introTimer) {
+      window.clearTimeout(introTimer);
+      introTimer = null;
+    }
+    scrollCue.classList.remove('is-visible');
+  }
+
+  function finishIntroGlideImmediately() {
+    if (track.classList.contains('is-entering') || track.classList.contains('is-gliding')) {
+      track.classList.remove('is-entering', 'is-gliding');
+      scheduleCylinderUpdate();
+    }
+  }
+
+  function onUserInteractScroll() {
+    finishIntroGlideImmediately();
+    if (!hasUserScrolled && viewport.scrollTop > 18) {
+      hasUserScrolled = true;
+      hideScrollCue();
+    }
+  }
+
+  viewport.addEventListener('scroll', () => {
+    scheduleCylinderUpdate();
+    if (!hasUserScrolled && viewport.scrollTop > 18) {
+      hasUserScrolled = true;
+      hideScrollCue();
+    }
+  }, { passive: true });
+
+  viewport.addEventListener('wheel', onUserInteractScroll, { passive: true });
+  viewport.addEventListener('touchstart', finishIntroGlideImmediately, { passive: true });
+
+  // Desktop click-and-drag scrolling so dragging with mouse feels like spinning a cylinder
+  let isDragging = false;
+  let dragStartY = 0;
+  let dragStartScroll = 0;
+
+  viewport.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.target.closest('button')) return;
+    isDragging = true;
+    dragStartY = e.clientY;
+    dragStartScroll = viewport.scrollTop;
+    viewport.classList.add('is-dragging');
+    finishIntroGlideImmediately();
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!isDragging) return;
+    const dy = e.clientY - dragStartY;
+    viewport.scrollTop = dragStartScroll - dy;
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (!isDragging) return;
+    isDragging = false;
+    viewport.classList.remove('is-dragging');
+  });
+
+  window.addEventListener('resize', scheduleCylinderUpdate, { passive: true });
+
   function updatePausedIndicator() {
-    const isPaused = audio.paused && !audio.ended && hasStarted;
+    const isPaused = audio.paused && hasStarted;
     pauseBtn.setAttribute('aria-pressed', isPaused ? 'true' : 'false');
     pauseBtn.setAttribute('aria-label', isPaused ? 'Продолжить' : 'Пауза');
   }
 
-  function findSegmentAtTime(t) {
-    const segments = timingData.segments;
-    if (!segments || segments.length === 0) return null;
-
-    const first = segments[0];
-    const last = segments[segments.length - 1];
-
-    if (t < first.startSec) return first;
-    if (t >= last.endSec) return last;
-
-    let lo = 0;
-    let hi = segments.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      const seg = segments[mid];
-      if (t < seg.startSec) {
-        hi = mid - 1;
-      } else if (t >= seg.endSec) {
-        lo = mid + 1;
-      } else {
-        return seg;
-      }
-    }
-    return last;
-  }
-
-  function updateBeatDots(t) {
-    const audioMeta = timingData.audio || {};
-    const firstBeat = typeof audioMeta.firstBeatOffsetSec === 'number' ? audioMeta.firstBeatOffsetSec : 0;
-    const beatSec = audioMeta.beatSec || 0.67665;
-    const rel = t - firstBeat;
+  function updateBeatDots() {
+    if (!timingData || !timingData.audio) return;
+    const firstBeat = typeof timingData.audio.firstBeatOffsetSec === 'number'
+      ? timingData.audio.firstBeatOffsetSec
+      : 0;
+    const beatSec = timingData.audio.beatSec || 0.67665;
+    const rel = (Number.isFinite(audio.currentTime) ? audio.currentTime : 0) - firstBeat;
     const beatIndex = rel < 0 ? 0 : Math.floor(rel / beatSec) % 4;
 
     if (beatIndex === lastBeatIndex) return;
     lastBeatIndex = beatIndex;
 
     for (let i = 0; i < beatDotEls.length; i += 1) {
-      const dot = beatDotEls[i];
-      dot.classList.toggle('is-active', i === beatIndex);
-      dot.classList.toggle('is-downbeat', i === 0);
+      beatDotEls[i].classList.toggle('is-active', i === beatIndex);
+      beatDotEls[i].classList.toggle('is-downbeat', i === 0);
     }
   }
 
-  function renderWaitView(seg, t) {
-    const barSec = (timingData.audio && timingData.audio.barSec) || 2.706599;
-    const totalBars = Math.max(1, seg.endBar - seg.startBar + 1);
-    const remainingSec = Math.max(0, seg.endSec - t);
-    const barsLeft = clamp(Math.ceil(remainingSec / barSec), 1, totalBars);
+  function beatTick() {
+    beatRafId = null;
+    if (audio.paused) return;
+    updateBeatDots();
+    beatRafId = window.requestAnimationFrame(beatTick);
+  }
 
-    waitBanner.textContent = seg.uiState === 'intro'
-      ? 'Слушай бит · скоро текст'
-      : 'Проигрыш · скоро дальше';
-
-    waitCountdown.textContent = String(barsLeft);
-
-    const dur = Math.max(0.001, seg.endSec - seg.startSec);
-    const progress = clamp((t - seg.startSec) / dur, 0, 1);
-    waitProgressFill.style.transform = `scaleX(${progress.toFixed(4)})`;
-
-    if (seg.nextLinePreview) {
-      waitPreview.textContent = seg.nextLinePreview;
-      waitPreview.hidden = false;
-    } else {
-      waitPreview.textContent = '';
-      waitPreview.hidden = true;
+  function startBeatLoop() {
+    if (beatRafId === null && !audio.paused) {
+      beatRafId = window.requestAnimationFrame(beatTick);
     }
   }
 
-  function buildTeleprompterWindow(seg) {
-    const activeIdx = seg.lineIndex;
-    renderedLineIndex = activeIdx;
-    activeProgressFillEl = null;
+  function stopBeatLoop() {
+    if (beatRafId !== null) {
+      window.cancelAnimationFrame(beatRafId);
+      beatRafId = null;
+    }
+  }
 
-    const prevCount = activeIdx > 0 ? 1 : 0;
-    const startIdx = Math.max(0, activeIdx - prevCount);
-    const endIdx = Math.min(lyricSegments.length - 1, activeIdx + 3);
+  function setPlayingState() {
+    appEl.dataset.state = 'playing';
+    playerHeader.hidden = false;
+    prestartView.hidden = true;
+    readerView.hidden = false;
+  }
 
-    const frag = document.createDocumentFragment();
-    let prevRenderedSeg = null;
+  function runIntroRise() {
+    hasUserScrolled = false;
+    hideScrollCue();
+    viewport.scrollTop = 0;
 
-    for (let i = startIdx; i <= endIdx; i += 1) {
-      const item = lyricSegments[i];
-      const lineDiv = document.createElement('div');
-      lineDiv.className = 'lyric-line';
-      lineDiv.dataset.lineIndex = String(item.lineIndex);
+    track.classList.remove('is-gliding');
+    track.classList.add('is-entering');
 
-      if (prevRenderedSeg && (prevRenderedSeg.section !== item.section || prevRenderedSeg.stanza !== item.stanza)) {
-        lineDiv.classList.add('has-stanza-gap');
+    // Trigger gentle rise from below on the next frame
+    window.requestAnimationFrame(() => {
+      scheduleCylinderUpdate();
+      window.requestAnimationFrame(() => {
+        track.classList.remove('is-entering');
+        track.classList.add('is-gliding');
+
+        // Keep cylinder visuals crisp during the 3.2s glide
+        const glideStart = performance.now();
+        function glideFrame(now) {
+          updateCylinderVisuals();
+          if (now - glideStart < 3300 && track.classList.contains('is-gliding')) {
+            window.requestAnimationFrame(glideFrame);
+          } else {
+            track.classList.remove('is-gliding');
+            updateCylinderVisuals();
+          }
+        }
+        window.requestAnimationFrame(glideFrame);
+      });
+    });
+
+    // Show gentle scroll cue once text settles, unless user already scrolled
+    introTimer = window.setTimeout(() => {
+      if (!hasUserScrolled) {
+        scrollCue.classList.add('is-visible');
       }
-
-      if (i < activeIdx) {
-        lineDiv.dataset.role = 'prev';
-      } else if (i === activeIdx) {
-        lineDiv.dataset.role = 'active';
-      } else {
-        lineDiv.dataset.role = 'next';
-        lineDiv.dataset.offset = String(i - activeIdx);
-      }
-
-      const textP = document.createElement('p');
-      textP.className = 'lyric-line-text';
-      textP.textContent = item.text;
-      lineDiv.appendChild(textP);
-
-      if (i === activeIdx) {
-        const track = document.createElement('div');
-        track.className = 'lyric-progress-track';
-
-        const fill = document.createElement('div');
-        fill.className = 'lyric-progress-fill';
-        track.appendChild(fill);
-        lineDiv.appendChild(track);
-
-        activeProgressFillEl = fill;
-      }
-
-      frag.appendChild(lineDiv);
-      prevRenderedSeg = item;
-    }
-
-    teleprompterLines.replaceChildren(frag);
+    }, 3100);
   }
 
-  function updateActiveLyricProgress(seg, t) {
-    if (!activeProgressFillEl) return;
-    const duration = Math.max(0.001, seg.endSec - seg.startSec);
-    const slotProgress = clamp((t - seg.startSec) / duration, 0, 1);
-    const readRatio = typeof seg.readRatio === 'number' ? seg.readRatio : DEFAULT_READ_RATIO;
-    const fillScale = clamp(slotProgress / readRatio, 0, 1);
-    activeProgressFillEl.style.transform = `scaleX(${fillScale.toFixed(4)})`;
-  }
-
-  function renderOutroFade(seg, t) {
-    const dur = Math.max(0.001, seg.endSec - seg.startSec);
-    const remainingRatio = clamp(1 - (t - seg.startSec) / dur, 0, 1);
-    outroFadeFill.style.transform = `scaleX(${remainingRatio.toFixed(4)})`;
-  }
-
-  function syncUI() {
-    if (!timingData) return;
-
-    if (!hasStarted && audio.paused && audio.currentTime === 0 && !audio.ended) {
-      setAppState('prestart');
-      appEl.dataset.section = '';
-      appEl.dataset.lineIndex = '-1';
-      appEl.dataset.bar = '0';
-      return;
-    }
-
-    if (audio.ended) {
-      setAppState('ended');
-      appEl.dataset.section = 'АУТРО';
-      appEl.dataset.lineIndex = '-1';
-      appEl.dataset.bar = String((timingData.audio && timingData.audio.totalBars) || 164);
-      renderedLineIndex = -1;
-      stopRafLoop();
-      return;
-    }
-
-    const t = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-    const seg = findSegmentAtTime(t);
-    if (!seg) return;
-
-    const firstBeat = (timingData.audio && typeof timingData.audio.firstBeatOffsetSec === 'number')
-      ? timingData.audio.firstBeatOffsetSec
-      : 0;
-    const barSec = (timingData.audio && timingData.audio.barSec) || 2.706599;
-    const rawBar = Math.floor((t - firstBeat) / barSec) + 1;
-    const currentBar = clamp(rawBar, seg.startBar, seg.endBar);
-
-    appEl.dataset.bar = String(currentBar);
-
-    const nextState = seg.uiState || (seg.type === 'lyric' ? 'lyrics' : 'interlude');
-    setAppState(nextState);
-    updatePausedIndicator();
-    updateBeatDots(t);
-
-    if (nextState === 'lyrics') {
-      appEl.dataset.section = seg.section || '';
-      appEl.dataset.lineIndex = String(seg.lineIndex);
-
-      if (seg.lineIndex !== renderedLineIndex) {
-        buildTeleprompterWindow(seg);
-      }
-      updateActiveLyricProgress(seg, t);
-    } else if (nextState === 'intro' || nextState === 'interlude') {
-      renderedLineIndex = -1;
-      appEl.dataset.section = seg.label || (nextState === 'intro' ? 'Вступление' : 'Проигрыш');
-      appEl.dataset.lineIndex = '-1';
-      renderWaitView(seg, t);
-    } else if (nextState === 'outro_fade') {
-      renderedLineIndex = -1;
-      appEl.dataset.section = seg.label || 'Финальный бит';
-      appEl.dataset.lineIndex = '-1';
-      renderOutroFade(seg, t);
-    }
-  }
-
-  function rafTick() {
-    rafId = null;
-    if (audio.paused || audio.ended) return;
-    syncUI();
-    rafId = window.requestAnimationFrame(rafTick);
-  }
-
-  function startRafLoop() {
-    if (rafId !== null) return;
-    if (!audio.paused && !audio.ended) {
-      rafId = window.requestAnimationFrame(rafTick);
-    }
-  }
-
-  function stopRafLoop() {
-    if (rafId !== null) {
-      window.cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-  }
-
-  function handleAudioPlaybackError(err) {
-    stopRafLoop();
-    hasStarted = false;
-    setAppState('prestart');
-    if (timingError || (err && err.name === 'AbortError')) {
-      return;
-    }
-    const msg = err && err.name === 'NotAllowedError'
-      ? 'Браузер заблокировал автозапуск звука. Нажмите кнопку ещё раз и проверьте, что звук включён.'
-      : 'Не удалось воспроизвести аудио. Проверьте подключение и нажмите кнопку ещё раз.';
-    showError(msg);
-  }
-
-  function abortPendingPlaybackForTimingError() {
-    stopRafLoop();
-    hasStarted = false;
-    try {
-      audio.pause();
-      if (audio.readyState > 0 && audio.currentTime > 0) {
-        audio.currentTime = 0;
-      }
-    } catch (_) {}
-    setAppState('prestart');
-    showError('Не удалось загрузить разметку трека. Проверьте соединение и обновите страницу.');
-  }
-
-  function startOrRestartFromBeginning() {
+  function startOrRestart() {
     clearError();
     if (timingError) {
-      abortPendingPlaybackForTimingError();
+      showError('Не удалось загрузить текст. Обновите страницу.');
       return;
     }
 
     hasStarted = true;
-    renderedLineIndex = -1;
+    audio.loop = true;
 
     let playPromise;
     try {
-      if (audio.readyState > 0 && (audio.currentTime > 0 || audio.ended)) {
+      if (audio.readyState > 0 && audio.currentTime > 0) {
         audio.currentTime = 0;
       }
       playPromise = audio.play();
     } catch (err) {
-      handleAudioPlaybackError(err);
+      hasStarted = false;
+      showError('Не удалось запустить звук. Нажмите кнопку ещё раз.');
       return;
     }
 
-    if (playPromise && typeof playPromise.then === 'function') {
+    if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch((err) => {
-        handleAudioPlaybackError(err);
+        if (err && err.name === 'AbortError') return;
+        hasStarted = false;
+        appEl.dataset.state = 'prestart';
+        playerHeader.hidden = true;
+        prestartView.hidden = false;
+        readerView.hidden = true;
+        showError('Браузер заблокировал звук. Нажмите кнопку ещё раз.');
       });
     }
 
+    const enterReader = () => {
+      setPlayingState();
+      updatePausedIndicator();
+      startBeatLoop();
+      runIntroRise();
+    };
+
     if (timingData) {
-      syncUI();
-      startRafLoop();
+      enterReader();
     } else {
       timingPromise.then((data) => {
-        if (!data || timingError) {
-          abortPendingPlaybackForTimingError();
-          return;
-        }
-        if (hasStarted) {
-          syncUI();
-          startRafLoop();
-        }
+        if (data && hasStarted) enterReader();
       });
     }
   }
 
-  startBtn.addEventListener('click', () => {
-    startOrRestartFromBeginning();
-  });
-
-  restartBtn.addEventListener('click', () => {
-    startOrRestartFromBeginning();
-  });
-
-  replayBtn.addEventListener('click', () => {
-    startOrRestartFromBeginning();
-  });
+  startBtn.addEventListener('click', startOrRestart);
+  restartBtn.addEventListener('click', startOrRestart);
 
   pauseBtn.addEventListener('click', () => {
-    if (!hasStarted || audio.ended) return;
-
+    if (!hasStarted) return;
     if (!audio.paused) {
       audio.pause();
-      stopRafLoop();
+      stopBeatLoop();
       updatePausedIndicator();
-      syncUI();
     } else {
-      let playPromise;
-      try {
-        playPromise = audio.play();
-      } catch (err) {
-        handleAudioPlaybackError(err);
-        return;
-      }
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch((err) => handleAudioPlaybackError(err));
-      }
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
       updatePausedIndicator();
-      syncUI();
-      startRafLoop();
+      startBeatLoop();
     }
   });
 
   audio.addEventListener('play', () => {
-    if (timingError) {
-      abortPendingPlaybackForTimingError();
-      return;
-    }
-    if (!hasStarted && audio.currentTime >= 0) {
-      hasStarted = true;
-    }
     updatePausedIndicator();
-    syncUI();
-    startRafLoop();
-  });
-
-  audio.addEventListener('playing', () => {
-    if (timingError) {
-      abortPendingPlaybackForTimingError();
-      return;
-    }
-    updatePausedIndicator();
-    syncUI();
-    startRafLoop();
+    startBeatLoop();
   });
 
   audio.addEventListener('pause', () => {
-    stopRafLoop();
-    if (hasStarted && !audio.ended) {
-      updatePausedIndicator();
-      syncUI();
-    }
-  });
-
-  audio.addEventListener('seeked', () => {
-    if (hasStarted || audio.currentTime > 0 || !audio.paused) {
-      hasStarted = true;
-      renderedLineIndex = -1;
-      syncUI();
-    }
-  });
-
-  audio.addEventListener('timeupdate', () => {
-    if (hasStarted && timingData) {
-      syncUI();
-    }
-  });
-
-  audio.addEventListener('ended', () => {
-    stopRafLoop();
-    if (timingData) {
-      syncUI();
-    } else {
-      setAppState('ended');
-    }
-  });
-
-  audio.addEventListener('error', () => {
-    stopRafLoop();
-    hasStarted = false;
-    setAppState('prestart');
-    showError('Аудиофайл не загрузился. Попробуйте обновить страницу.');
+    stopBeatLoop();
+    updatePausedIndicator();
   });
 
   function initSnowfall() {
@@ -542,7 +454,7 @@
       vy: 12 + Math.random() * 18,
       vx: -5 + Math.random() * 10,
       phase: idx * 0.7,
-      alpha: 0.1 + Math.random() * 0.24,
+      alpha: 0.1 + Math.random() * 0.22,
       isFrost: idx % 4 === 0,
     }));
 
@@ -570,7 +482,7 @@
         ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
         ctx.fillStyle = f.isFrost
           ? `rgba(154, 182, 224, ${f.alpha})`
-          : `rgba(246, 243, 236, ${f.alpha})`;
+          : `rgba(247, 244, 237, ${f.alpha})`;
         ctx.fill();
       }
 
@@ -581,5 +493,4 @@
   }
 
   initSnowfall();
-  setAppState('prestart');
 })();
