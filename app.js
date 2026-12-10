@@ -452,16 +452,37 @@
 
   function handleAudioPlaybackError(err) {
     stopRafLoop();
+    hasStarted = false;
+    setAppState('prestart');
+    if (timingError || (err && err.name === 'AbortError')) {
+      return;
+    }
     const msg = err && err.name === 'NotAllowedError'
       ? 'Браузер заблокировал автозапуск звука. Нажмите кнопку ещё раз и проверьте, что звук включён.'
       : 'Не удалось воспроизвести аудио. Проверьте подключение и нажмите кнопку ещё раз.';
-    hasStarted = false;
-    setAppState('prestart');
     showError(msg);
+  }
+
+  function abortPendingPlaybackForTimingError() {
+    stopRafLoop();
+    hasStarted = false;
+    try {
+      audio.pause();
+      if (audio.readyState > 0 && audio.currentTime > 0) {
+        audio.currentTime = 0;
+      }
+    } catch (_) {}
+    setAppState('prestart');
+    showError('Не удалось загрузить разметку трека. Проверьте соединение и обновите страницу.');
   }
 
   function startOrRestartFromBeginning() {
     clearError();
+    if (timingError) {
+      abortPendingPlaybackForTimingError();
+      return;
+    }
+
     hasStarted = true;
     renderedLineIndex = -1;
 
@@ -486,14 +507,13 @@
     if (timingData) {
       syncUI();
       startRafLoop();
-    } else if (timingError) {
-      try { audio.pause(); } catch (_) {}
-      hasStarted = false;
-      setAppState('prestart');
-      showError('Разметка трека не загрузилась. Обновите страницу.');
     } else {
       timingPromise.then((data) => {
-        if (data && hasStarted) {
+        if (!data || timingError) {
+          abortPendingPlaybackForTimingError();
+          return;
+        }
+        if (hasStarted) {
           syncUI();
           startRafLoop();
         }
@@ -539,6 +559,10 @@
   });
 
   audio.addEventListener('play', () => {
+    if (timingError) {
+      abortPendingPlaybackForTimingError();
+      return;
+    }
     if (!hasStarted && audio.currentTime >= 0) {
       hasStarted = true;
     }
@@ -548,6 +572,10 @@
   });
 
   audio.addEventListener('playing', () => {
+    if (timingError) {
+      abortPendingPlaybackForTimingError();
+      return;
+    }
     updatePausedIndicator();
     syncUI();
     startRafLoop();
