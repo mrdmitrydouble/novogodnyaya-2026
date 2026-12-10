@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const TIMING_URL = './data/timing.json?v=10';
+  const TIMING_URL = './data/timing.json?v=11';
   const FOCAL_RATIO = 0.41; // Slightly above vertical center — most natural reading line
 
   const appEl = document.getElementById('app');
