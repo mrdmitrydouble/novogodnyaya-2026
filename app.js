@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const TIMING_URL = './data/timing.json?v=8';
+  const TIMING_URL = './data/timing.json?v=9';
   const FOCAL_RATIO = 0.41; // Slightly above vertical center — most natural reading line
 
   const appEl = document.getElementById('app');
@@ -9,7 +9,6 @@
 
   const playerHeader = document.getElementById('player-header');
   const pauseBtn = document.getElementById('pause-btn');
-  const restartBtn = document.getElementById('restart-btn');
 
   const prestartView = document.getElementById('prestart-view');
   const startBtn = document.getElementById('start-btn');
@@ -402,7 +401,6 @@
   }
 
   startBtn.addEventListener('click', startOrRestart);
-  restartBtn.addEventListener('click', startOrRestart);
 
   pauseBtn.addEventListener('click', () => {
     if (!hasStarted) return;
