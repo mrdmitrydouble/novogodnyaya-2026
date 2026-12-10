@@ -46,7 +46,7 @@ body {
   height: 100%;
   pointer-events: none;
   z-index: 0;
-  opacity: 0.55;
+  opacity: 0.78;
 }
 
 .app {
@@ -106,7 +106,7 @@ body {
   margin: 0 auto;
   padding: max(16px, env(safe-area-inset-top)) 20px 10px;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   pointer-events: none;
 }
 
@@ -116,36 +116,8 @@ body {
   }
 }
 
-.beat-dots,
 .header-controls {
   pointer-events: auto;
-}
-
-.beat-dots {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.beat-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: rgba(247, 244, 237, 0.16);
-  transition: transform 0.12s ease, background-color 0.12s ease;
-}
-
-.beat-dot.is-active {
-  background: rgba(154, 182, 224, 0.72);
-  transform: scale(1.25);
-}
-
-.beat-dot.is-downbeat.is-active {
-  background: var(--gold);
-  transform: scale(1.35);
-}
-
-.header-controls {
   display: flex;
   align-items: center;
   gap: 8px;

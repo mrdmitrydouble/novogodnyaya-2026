@@ -8,7 +8,6 @@
   const audio = document.getElementById('beat-audio');
 
   const playerHeader = document.getElementById('player-header');
-  const beatDotEls = Array.from(document.querySelectorAll('#beat-dots .beat-dot'));
   const pauseBtn = document.getElementById('pause-btn');
   const restartBtn = document.getElementById('restart-btn');
 
@@ -29,9 +28,7 @@
   let hasStarted = false;
   let hasUserScrolled = false;
   let introTimer = null;
-  let beatRafId = null;
   let cylinderRafId = null;
-  let lastBeatIndex = -1;
 
   function clamp(val, min, max) {
     return Math.min(max, Math.max(min, val));
@@ -285,42 +282,27 @@
     pauseBtn.setAttribute('aria-label', isPaused ? 'Продолжить' : 'Пауза');
   }
 
-  function updateBeatDots() {
-    if (!timingData || !timingData.audio) return;
+  // Continuous organic beat envelope (0..1) for ambient snow & glow breathing
+  function sampleBeatPulse() {
+    if (!hasStarted || audio.paused || !timingData || !timingData.audio) {
+      return { pulse: 0, downbeat: 0 };
+    }
     const firstBeat = typeof timingData.audio.firstBeatOffsetSec === 'number'
       ? timingData.audio.firstBeatOffsetSec
       : 0;
     const beatSec = timingData.audio.beatSec || 0.67665;
     const rel = (Number.isFinite(audio.currentTime) ? audio.currentTime : 0) - firstBeat;
-    const beatIndex = rel < 0 ? 0 : Math.floor(rel / beatSec) % 4;
+    if (rel < 0) return { pulse: 0, downbeat: 0 };
 
-    if (beatIndex === lastBeatIndex) return;
-    lastBeatIndex = beatIndex;
+    const beatFloat = rel / beatSec;
+    const beatIndex = Math.floor(beatFloat) % 4;
+    const phase = beatFloat - Math.floor(beatFloat);
 
-    for (let i = 0; i < beatDotEls.length; i += 1) {
-      beatDotEls[i].classList.toggle('is-active', i === beatIndex);
-      beatDotEls[i].classList.toggle('is-downbeat', i === 0);
-    }
-  }
-
-  function beatTick() {
-    beatRafId = null;
-    if (audio.paused) return;
-    updateBeatDots();
-    beatRafId = window.requestAnimationFrame(beatTick);
-  }
-
-  function startBeatLoop() {
-    if (beatRafId === null && !audio.paused) {
-      beatRafId = window.requestAnimationFrame(beatTick);
-    }
-  }
-
-  function stopBeatLoop() {
-    if (beatRafId !== null) {
-      window.cancelAnimationFrame(beatRafId);
-      beatRafId = null;
-    }
+    // Smooth, rounded attack and gentle decay (organic breath, never a harsh flash)
+    const wave = Math.sin(Math.PI * Math.pow(phase, 0.55));
+    const pulse = wave * wave;
+    const downbeat = beatIndex === 0 ? pulse : 0;
+    return { pulse, downbeat };
   }
 
   function setPlayingState() {
@@ -405,7 +387,6 @@
     const enterReader = () => {
       setPlayingState();
       updatePausedIndicator();
-      startBeatLoop();
       runIntroRise();
     };
 
@@ -425,23 +406,19 @@
     if (!hasStarted) return;
     if (!audio.paused) {
       audio.pause();
-      stopBeatLoop();
       updatePausedIndicator();
     } else {
       const p = audio.play();
       if (p && typeof p.catch === 'function') p.catch(() => {});
       updatePausedIndicator();
-      startBeatLoop();
     }
   });
 
   audio.addEventListener('play', () => {
     updatePausedIndicator();
-    startBeatLoop();
   });
 
   audio.addEventListener('pause', () => {
-    stopBeatLoop();
     updatePausedIndicator();
   });
 
@@ -451,7 +428,7 @@
     if (reducedMotion) return;
 
     const ctx = snowCanvas.getContext('2d');
-    const FLAKE_COUNT = 22;
+    const FLAKE_COUNT = 44;
     let width = 0;
     let height = 0;
 
@@ -467,43 +444,98 @@
     resize();
     window.addEventListener('resize', resize, { passive: true });
 
-    const flakes = Array.from({ length: FLAKE_COUNT }, (_, idx) => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      r: 1.0 + Math.random() * 1.6,
-      vy: 12 + Math.random() * 18,
-      vx: -5 + Math.random() * 10,
-      phase: idx * 0.7,
-      alpha: 0.1 + Math.random() * 0.22,
-      isFrost: idx % 4 === 0,
-    }));
+    // Three depth layers: distant mist, mid flakes, and a few soft wide bokeh flakes
+    const flakes = Array.from({ length: FLAKE_COUNT }, (_, idx) => {
+      const layer = idx % 6 === 0 ? 2 : (idx % 2 === 0 ? 1 : 0);
+      const radius = layer === 2
+        ? 3.2 + Math.random() * 2.4
+        : (layer === 1 ? 1.5 + Math.random() * 1.4 : 0.8 + Math.random() * 0.9);
+      const baseAlpha = layer === 2
+        ? 0.055 + Math.random() * 0.055
+        : (layer === 1 ? 0.11 + Math.random() * 0.14 : 0.08 + Math.random() * 0.11);
+      return {
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: radius,
+        layer,
+        vy: layer === 2 ? 10 + Math.random() * 10 : (layer === 1 ? 14 + Math.random() * 14 : 8 + Math.random() * 10),
+        vx: -5 + Math.random() * 10,
+        swayAmp: 6 + Math.random() * 10,
+        phase: idx * 0.83,
+        baseAlpha,
+        tone: idx % 5 === 0 ? 'gold' : (idx % 3 === 0 ? 'frost' : 'snow'),
+      };
+    });
 
     let lastTime = performance.now();
+    let smoothPulse = 0;
+    let smoothDownbeat = 0;
 
     function drawSnow(now) {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
+      const { pulse, downbeat } = sampleBeatPulse();
+      // Silky low-pass smoothing so rhythm feels like an organic winter breath
+      smoothPulse += (pulse - smoothPulse) * Math.min(1, dt * 8.5);
+      smoothDownbeat += (downbeat - smoothDownbeat) * Math.min(1, dt * 6.5);
+
       ctx.clearRect(0, 0, width, height);
+
+      // Expansive, barely-conscious peripheral radial pulse in rhythm with the beat
+      if (smoothPulse > 0.004) {
+        const cx = width * 0.5;
+        const cy = height * 0.44;
+        const outerR = Math.max(width, height) * (0.68 + smoothPulse * 0.12);
+        const grad = ctx.createRadialGradient(cx, cy, outerR * 0.06, cx, cy, outerR);
+        const warmAlpha = 0.022 * smoothPulse + 0.018 * smoothDownbeat;
+        const coolAlpha = 0.032 * smoothPulse;
+        grad.addColorStop(0, `rgba(231, 197, 120, ${warmAlpha.toFixed(4)})`);
+        grad.addColorStop(0.55, `rgba(110, 148, 206, ${coolAlpha.toFixed(4)})`);
+        grad.addColorStop(1, 'rgba(11, 15, 23, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      // Expansive beat-reactive drift: gentle rhythmic surge + soft breathing glow
+      const beatLift = 1 + smoothPulse * 0.85 + smoothDownbeat * 0.35;
+      const lateralBreeze = Math.sin(now * 0.00045) * (6 + smoothPulse * 14);
 
       for (let i = 0; i < flakes.length; i += 1) {
         const f = flakes[i];
-        f.y += f.vy * dt;
-        f.x += (f.vx + Math.sin(now * 0.0006 + f.phase) * 7) * dt;
+        const depthFactor = f.layer === 2 ? 1.15 : (f.layer === 1 ? 1.0 : 0.72);
+        f.y += f.vy * beatLift * depthFactor * dt;
+        f.x += (f.vx + lateralBreeze * depthFactor + Math.sin(now * 0.0007 + f.phase) * f.swayAmp) * dt;
 
-        if (f.y > height + 6) {
-          f.y = -6;
+        if (f.y > height + 14) {
+          f.y = -14;
           f.x = Math.random() * width;
         }
-        if (f.x < -8) f.x = width + 8;
-        if (f.x > width + 8) f.x = -8;
+        if (f.x < -16) f.x = width + 16;
+        if (f.x > width + 16) f.x = -16;
 
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = f.isFrost
-          ? `rgba(154, 182, 224, ${f.alpha})`
-          : `rgba(247, 244, 237, ${f.alpha})`;
-        ctx.fill();
+        const r = f.r * (1 + smoothPulse * 0.18 + smoothDownbeat * 0.08);
+        const alpha = clamp(f.baseAlpha * (1 + smoothPulse * 0.55 + smoothDownbeat * 0.25), 0.03, 0.34);
+
+        const rgb = f.tone === 'gold'
+          ? '235, 205, 138'
+          : (f.tone === 'frost' ? '154, 182, 224' : '247, 244, 237');
+
+        if (f.layer === 2) {
+          // Soft bokeh halo for foreground ambient flakes
+          const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r * 2.2);
+          g.addColorStop(0, `rgba(${rgb}, ${alpha.toFixed(3)})`);
+          g.addColorStop(1, `rgba(${rgb}, 0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, r * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+          ctx.fill();
+        }
       }
 
       window.requestAnimationFrame(drawSnow);
