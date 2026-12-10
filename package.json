@@ -1,0 +1,13 @@
+{
+  "name": "novogodnyaya-2026",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Verification tooling for Novogodnyaya 2026 interactive greeting page",
+  "scripts": {
+    "test:audio": "python3 scripts/verify_audio_and_lyrics.py",
+    "test:site": "node tests/verify_site.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}

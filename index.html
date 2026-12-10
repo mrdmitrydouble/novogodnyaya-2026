@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0f18">
+  <meta name="description" content="Новогодняя 2026 — ремикс в стиле Guf · интерактивное поздравление в такт биту">
+  <title>Новогодняя 2026</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230a0f18'/%3E%3Cpath d='M12 3.5L13.9 9.6L20 11.5L13.9 13.4L12 19.5L10.1 13.4L4 11.5L10.1 9.6L12 3.5Z' fill='%23e7c578'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <canvas id="snow-canvas" class="snow-canvas" aria-hidden="true"></canvas>
+
+  <main
+    id="app"
+    class="app"
+    data-state="prestart"
+    data-section=""
+    data-line-index="-1"
+    data-bar="0"
+  >
+    <audio
+      id="beat-audio"
+      src="./audio/novogodnyaya-beat.mp3"
+      preload="auto"
+      playsinline
+    ></audio>
+
+    <!-- Active Playback Top Bar (visible in intro, lyrics, interlude, outro_fade) -->
+    <header id="player-header" class="player-header" aria-label="Управление воспроизведением">
+      <div class="header-left">
+        <span id="stage-badge" class="stage-badge">Вступление</span>
+        <span id="paused-badge" class="paused-badge" hidden>На паузе</span>
+      </div>
+
+      <div id="beat-dots" class="beat-dots" aria-hidden="true">
+        <span class="beat-dot" data-beat="0"></span>
+        <span class="beat-dot" data-beat="1"></span>
+        <span class="beat-dot" data-beat="2"></span>
+        <span class="beat-dot" data-beat="3"></span>
+      </div>
+
+      <div class="header-controls">
+        <button
+          id="pause-btn"
+          type="button"
+          class="ctrl-btn"
+          aria-pressed="false"
+        >Пауза</button>
+        <button
+          id="restart-btn"
+          type="button"
+          class="ctrl-btn ctrl-btn--subtle"
+        >Сначала</button>
+      </div>
+    </header>
+
+    <!-- State: prestart -->
+    <section id="prestart-view" class="view prestart-view" aria-labelledby="meta-title">
+      <div class="prestart-card">
+        <div class="prestart-emblem" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M12 2.5L13.9 8.6L20 10.5L13.9 12.4L12 18.5L10.1 12.4L4 10.5L10.1 8.6L12 2.5Z"
+              stroke="currentColor"
+              stroke-width="1.4"
+              stroke-linejoin="round"
+            />
+            <circle cx="18.5" cy="5" r="1" fill="currentColor" opacity="0.7" />
+            <circle cx="5.5" cy="17.5" r="1" fill="currentColor" opacity="0.5" />
+          </svg>
+        </div>
+
+        <p id="meta-kicker" class="kicker">РЕМИКС В СТИЛЕ GUF · «НОВОГОДНЯЯ»</p>
+        <h1 id="meta-title" class="title">Новогодняя 2026</h1>
+        <p id="meta-subtitle" class="subtitle">Читать неспешно, в такт · короткие паузы в конце каждой строки</p>
+
+        <div class="sound-prompt" role="note">
+          <span class="sound-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M11 5L6 9H2V15H6L11 19V5Z"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M15.54 8.46C16.4774 9.39764 17.004 10.6692 17.004 11.995C17.004 13.3208 16.4774 14.5924 15.54 15.53"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M19.07 4.93C20.9447 6.80528 21.9979 9.34836 21.9979 12C21.9979 14.6516 20.9447 17.1947 19.07 19.07"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <span class="sound-prompt-text">Включи звук — музыка пойдёт сразу по кнопке</span>
+        </div>
+
+        <button id="start-btn" type="button" class="primary-btn">
+          <span class="primary-btn-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5.14V19.14L19 12.14L8 5.14Z" />
+            </svg>
+          </span>
+          <span>Включить бит и начать</span>
+        </button>
+
+        <p id="status-error" class="status-error" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <!-- State: intro & interlude -->
+    <section id="wait-view" class="view wait-view" aria-live="polite" hidden>
+      <div class="wait-card">
+        <p id="wait-banner" class="wait-banner">Слушай бит · скоро вступление</p>
+
+        <div class="wait-countdown-wrap">
+          <span id="wait-countdown" class="wait-countdown">4</span>
+          <span id="wait-countdown-unit" class="wait-countdown-unit">такта до входа</span>
+        </div>
+
+        <div class="wait-progress-track" aria-hidden="true">
+          <div id="wait-progress-fill" class="wait-progress-fill"></div>
+        </div>
+
+        <div class="wait-preview-box">
+          <span id="wait-next-section" class="wait-next-section">КУПЛЕТ 1</span>
+          <p id="wait-preview" class="wait-preview">Далее: Зима, холодно, люди замерзают —</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- State: lyrics -->
+    <section id="lyrics-view" class="view lyrics-view" aria-live="polite" hidden>
+      <div class="lyrics-stage">
+        <div class="lyrics-meta-row">
+          <span id="lyrics-section-title" class="lyrics-section-title">КУПЛЕТ 1</span>
+          <span id="lyrics-line-counter" class="lyrics-line-counter">1 / 75</span>
+        </div>
+
+        <div id="teleprompter-lines" class="teleprompter-lines"></div>
+
+        <p id="upcoming-section-cue" class="upcoming-section-cue" hidden></p>
+      </div>
+    </section>
+
+    <!-- State: outro_fade -->
+    <section id="outro-view" class="view outro-view" aria-live="polite" hidden>
+      <div class="outro-card">
+        <p class="outro-kicker">Финальный бит…</p>
+        <p id="outro-final-line" class="outro-final-line">
+          О том, что вижу — читаю. О том, что вижу... С наступающим, пацаны. Всем добра.
+        </p>
+        <div class="outro-fade-bar" aria-hidden="true">
+          <div id="outro-fade-fill" class="outro-fade-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- State: ended -->
+    <section id="ended-view" class="view ended-view" aria-live="polite" hidden>
+      <div class="ended-card">
+        <div class="ended-emblem" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M12 2.5L13.9 8.6L20 10.5L13.9 12.4L12 18.5L10.1 12.4L4 10.5L10.1 8.6L12 2.5Z"
+              stroke="currentColor"
+              stroke-width="1.4"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+        <p class="ended-kicker">Новогодняя 2026</p>
+        <h2 id="ended-closing-text" class="ended-closing-text">С наступающим, пацаны. Всем добра.</h2>
+        <button id="replay-btn" type="button" class="primary-btn">
+          <span>Повторить сначала</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

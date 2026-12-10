@@ -1,0 +1,7 @@
+node_modules/
+*.wav
+*.tmp
+.DS_Store
+tests/screenshots/
+__pycache__/
+*.pyc
