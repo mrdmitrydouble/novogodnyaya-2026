@@ -282,27 +282,29 @@
     pauseBtn.setAttribute('aria-label', isPaused ? 'Продолжить' : 'Пауза');
   }
 
-  // Continuous organic beat envelope (0..1) for ambient snow & glow breathing
-  function sampleBeatPulse() {
+  // Zero-lag beat state locked strictly to the track's kick/snare grid
+  function sampleBeatState() {
     if (!hasStarted || audio.paused || !timingData || !timingData.audio) {
-      return { pulse: 0, downbeat: 0 };
+      return { playing: false, hit: 0, sway: 0 };
     }
     const firstBeat = typeof timingData.audio.firstBeatOffsetSec === 'number'
       ? timingData.audio.firstBeatOffsetSec
       : 0;
     const beatSec = timingData.audio.beatSec || 0.67665;
     const rel = (Number.isFinite(audio.currentTime) ? audio.currentTime : 0) - firstBeat;
-    if (rel < 0) return { pulse: 0, downbeat: 0 };
+    if (rel < 0) return { playing: true, hit: 0, sway: 0 };
 
     const beatFloat = rel / beatSec;
     const beatIndex = Math.floor(beatFloat) % 4;
     const phase = beatFloat - Math.floor(beatFloat);
 
-    // Smooth, rounded attack and gentle decay (organic breath, never a harsh flash)
-    const wave = Math.sin(Math.PI * Math.pow(phase, 0.55));
-    const pulse = wave * wave;
-    const downbeat = beatIndex === 0 ? pulse : 0;
-    return { pulse, downbeat };
+    // Instant zero-lag decay right ON the beat (no phase lag); kicks (0, 2) lead gently
+    const decay = Math.exp(-phase * 5.2);
+    const hit = (beatIndex % 2 === 0) ? decay : decay * 0.45;
+
+    // Smooth head-nod pendulum locked to 2-beat groove (kick -> snare -> kick)
+    const sway = Math.sin(Math.PI * beatFloat);
+    return { playing: true, hit, sway };
   }
 
   function setPlayingState() {
@@ -468,44 +470,30 @@
     });
 
     let lastTime = performance.now();
-    let smoothPulse = 0;
-    let smoothDownbeat = 0;
+    let activeMix = 0;
 
     function drawSnow(now) {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      const { pulse, downbeat } = sampleBeatPulse();
-      // Silky low-pass smoothing so rhythm feels like an organic winter breath
-      smoothPulse += (pulse - smoothPulse) * Math.min(1, dt * 8.5);
-      smoothDownbeat += (downbeat - smoothDownbeat) * Math.min(1, dt * 6.5);
+      const { playing, hit, sway } = sampleBeatState();
+      // Gently fade beat-coupling in/out on play/pause without adding any phase lag to the beat itself
+      const targetMix = playing ? 1 : 0;
+      activeMix += (targetMix - activeMix) * Math.min(1, dt * 4);
+
+      const beatHit = hit * activeMix;
+      const beatSway = sway * activeMix;
 
       ctx.clearRect(0, 0, width, height);
-
-      // Expansive, barely-conscious peripheral radial pulse in rhythm with the beat
-      if (smoothPulse > 0.004) {
-        const cx = width * 0.5;
-        const cy = height * 0.44;
-        const outerR = Math.max(width, height) * (0.68 + smoothPulse * 0.12);
-        const grad = ctx.createRadialGradient(cx, cy, outerR * 0.06, cx, cy, outerR);
-        const warmAlpha = 0.022 * smoothPulse + 0.018 * smoothDownbeat;
-        const coolAlpha = 0.032 * smoothPulse;
-        grad.addColorStop(0, `rgba(231, 197, 120, ${warmAlpha.toFixed(4)})`);
-        grad.addColorStop(0.55, `rgba(110, 148, 206, ${coolAlpha.toFixed(4)})`);
-        grad.addColorStop(1, 'rgba(11, 15, 23, 0)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, width, height);
-      }
-
-      // Expansive beat-reactive drift: gentle rhythmic surge + soft breathing glow
-      const beatLift = 1 + smoothPulse * 0.85 + smoothDownbeat * 0.35;
-      const lateralBreeze = Math.sin(now * 0.00045) * (6 + smoothPulse * 14);
 
       for (let i = 0; i < flakes.length; i += 1) {
         const f = flakes[i];
         const depthFactor = f.layer === 2 ? 1.15 : (f.layer === 1 ? 1.0 : 0.72);
-        f.y += f.vy * beatLift * depthFactor * dt;
-        f.x += (f.vx + lateralBreeze * depthFactor + Math.sin(now * 0.0007 + f.phase) * f.swayAmp) * dt;
+
+        // Steady calm fall (no jerky vertical stutter) + gentle pendulum sway locked to the groove
+        f.y += f.vy * depthFactor * dt;
+        const idleSway = Math.sin(now * 0.0006 + f.phase) * f.swayAmp;
+        f.x += (f.vx + idleSway + beatSway * 16 * depthFactor) * dt;
 
         if (f.y > height + 14) {
           f.y = -14;
@@ -514,15 +502,15 @@
         if (f.x < -16) f.x = width + 16;
         if (f.x > width + 16) f.x = -16;
 
-        const r = f.r * (1 + smoothPulse * 0.18 + smoothDownbeat * 0.08);
-        const alpha = clamp(f.baseAlpha * (1 + smoothPulse * 0.55 + smoothDownbeat * 0.25), 0.03, 0.34);
+        // Subtle zero-lag shimmer right on the beat (no full-screen flash)
+        const r = f.r * (1 + beatHit * 0.14);
+        const alpha = clamp(f.baseAlpha * (1 + beatHit * 0.38), 0.03, 0.28);
 
         const rgb = f.tone === 'gold'
           ? '235, 205, 138'
           : (f.tone === 'frost' ? '154, 182, 224' : '247, 244, 237');
 
         if (f.layer === 2) {
-          // Soft bokeh halo for foreground ambient flakes
           const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r * 2.2);
           g.addColorStop(0, `rgba(${rgb}, ${alpha.toFixed(3)})`);
           g.addColorStop(1, `rgba(${rgb}, 0)`);
