@@ -102,12 +102,18 @@ body {
   right: 0;
   z-index: 20;
   width: 100%;
-  max-width: 720px;
+  max-width: 920px;
   margin: 0 auto;
   padding: max(16px, env(safe-area-inset-top)) 20px 10px;
   align-items: center;
   justify-content: space-between;
   pointer-events: none;
+}
+
+@media (min-width: 768px) {
+  .player-header {
+    padding: 20px 36px 10px;
+  }
 }
 
 .beat-dots,
@@ -309,7 +315,7 @@ body {
   overscroll-behavior-y: contain;
   scrollbar-width: none;
   cursor: grab;
-  perspective: 900px;
+  perspective: 950px;
   /* Soft vertical cylinder fade: hides what's far above and far below */
   -webkit-mask-image: linear-gradient(
     to bottom,
@@ -344,21 +350,21 @@ body {
 
 .cylinder-track {
   width: 100%;
-  max-width: 640px;
+  max-width: 920px;
   margin: 0 auto;
   /* Top & bottom padding lets first and last lines rest comfortably in the focal zone */
-  padding: 40dvh 24px 56dvh;
+  padding: 39dvh 18px 56dvh;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
   transform-style: preserve-3d;
   will-change: transform;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 768px) {
   .cylinder-track {
-    padding: 40dvh 32px 56dvh;
-    gap: 24px;
+    padding: 40dvh 36px 56dvh;
+    gap: 15px;
   }
 }
 
@@ -375,18 +381,29 @@ body {
 }
 
 .cylinder-item {
-  transform-origin: left center;
+  transform-origin: center center;
   will-change: transform, opacity;
   transition: color 0.25s ease, text-shadow 0.25s ease;
 }
 
 .cylinder-line {
   margin: 0;
-  font-size: clamp(1.18rem, 4.5vw, 1.68rem);
-  font-weight: 500;
-  line-height: 1.44;
-  color: rgba(247, 244, 237, 0.88);
-  overflow-wrap: break-word;
+  font-size: clamp(1.02rem, 4.15vw, 1.16rem);
+  font-weight: 400;
+  line-height: 1.32;
+  letter-spacing: -0.005em;
+  color: rgba(247, 244, 237, 0.86);
+  text-wrap: balance;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+@media (min-width: 768px) {
+  .cylinder-line {
+    font-size: clamp(1.16rem, 1.82vw, 1.42rem);
+    line-height: 1.38;
+    text-wrap: pretty;
+  }
 }
 
 .cylinder-item.is-focus .cylinder-line {
@@ -394,21 +411,42 @@ body {
   text-shadow: 0 0 28px rgba(231, 197, 120, 0.22);
 }
 
+/* PDF-faithful stanza & section rhythm */
 .cylinder-item.has-stanza-gap {
-  margin-top: 20px;
+  margin-top: 22px;
 }
 
 .cylinder-section-gap {
   margin-top: 38px;
 }
 
+/* Chorus lines: bold & subtle left accent matching the PDF */
+.cylinder-item.is-chorus {
+  padding-left: 14px;
+  border-left: 2px solid rgba(231, 197, 120, 0.28);
+}
+
+.cylinder-item.is-chorus.is-focus {
+  border-left-color: rgba(231, 197, 120, 0.72);
+}
+
+.cylinder-item.is-chorus .cylinder-line {
+  font-weight: 600;
+}
+
+/* Spoken final line in italic like the PDF */
+.cylinder-item.is-spoken .cylinder-line {
+  font-style: italic;
+  color: rgba(247, 244, 237, 0.78);
+}
+
 .cylinder-section-label {
-  margin: 0 0 4px;
-  font-size: 0.72rem;
+  margin: 0 0 10px;
+  font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(231, 197, 120, 0.45);
+  color: rgba(231, 197, 120, 0.48);
 }
 
 .cylinder-end {

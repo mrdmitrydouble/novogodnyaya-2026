@@ -61,6 +61,22 @@
     return Object.prototype.hasOwnProperty.call(map, section) ? map[section] : section;
   }
 
+  // Prevent hanging prepositions, dangling dashes, and lonely 1-word orphan wraps
+  function formatRhythmicText(text) {
+    const shortWordsRe = /(^|[\s\u00A0«(])(в|во|к|ко|с|со|у|о|об|и|а|но|на|по|до|из|за|не|ни|от|он|мы|я|же|бы|ли|под|без|как|что|чтоб|где|или|все)\s+/gi;
+    let out = text
+      // Bind em-dash to the preceding word so it never starts a wrapped line alone
+      .replace(/ — /g, '\u00A0— ')
+      .replace(/ —$/g, '\u00A0—')
+      // Two passes handle consecutive short words like "и в шлёпках" or "а не повод"
+      .replace(shortWordsRe, '$1$2\u00A0')
+      .replace(shortWordsRe, '$1$2\u00A0');
+
+    // Bind the last two words of a line so a single orphan word never wraps alone
+    out = out.replace(/\s+([^\s]+)$/, '\u00A0$1');
+    return out;
+  }
+
   function buildCylinder(data) {
     const lyricSegments = (data.segments || []).filter((seg) => seg.type === 'lyric');
     const frag = document.createDocumentFragment();
@@ -73,9 +89,13 @@
       const seg = lyricSegments[i];
       const isNewSection = prevSec !== null && prevSec !== seg.section;
       const isNewStanza = !isNewSection && prevStanza !== null && prevStanza !== seg.stanza;
+      const isChorus = seg.section === 'ПРИПЕВ';
+      const isSpokenOutro = i === lyricSegments.length - 1;
 
       const item = document.createElement('div');
       item.className = 'cylinder-item';
+      if (isChorus) item.classList.add('is-chorus');
+      if (isSpokenOutro) item.classList.add('is-spoken');
       if (isNewSection) {
         item.classList.add('cylinder-section-gap');
       } else if (isNewStanza) {
@@ -94,7 +114,7 @@
 
       const p = document.createElement('p');
       p.className = 'cylinder-line';
-      p.textContent = seg.text;
+      p.textContent = formatRhythmicText(seg.text);
       item.appendChild(p);
 
       frag.appendChild(item);
@@ -175,10 +195,10 @@
         closestItem = el;
       }
 
-      // Smooth bell-curve opacity & gentle cylindrical curvature
+      // Smooth bell-curve opacity & gentle cylindrical curvature (max scale = 1.0 so focused text never clips or reflows)
       const opacity = 0.14 + 0.86 * Math.pow(1 - norm, 1.55);
-      const scale = 0.94 + 0.08 * Math.pow(1 - norm, 1.4);
-      const tiltDeg = clamp((-signedDist / maxDist) * 14, -14, 14);
+      const scale = 0.94 + 0.06 * Math.pow(1 - norm, 1.4);
+      const tiltDeg = clamp((-signedDist / maxDist) * 12, -12, 12);
 
       el.style.opacity = opacity.toFixed(3);
       el.style.transform = `scale(${scale.toFixed(4)}) rotateX(${tiltDeg.toFixed(2)}deg)`;
